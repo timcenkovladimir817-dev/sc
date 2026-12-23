@@ -2,22 +2,86 @@
 // Общий клиент Supabase. Работает и в корне сайта, и в подпапке GitHub Pages.
 (function () {
   const cfg = window.APP_CONFIG || {};
-  if (!/^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(cfg.supabaseUrl || '')) {
+  const demo = !!cfg.demoMode;
+
+  // Временный режим просмотра дизайна: вместо запросов к Supabase
+  // возвращаем пустые данные, чтобы страницы открывались без входа.
+  // Отключается флагом demoMode в js/config.js.
+  function demoClient() {
+    function builder() {
+      const chain = {
+        select: () => chain,
+        insert: () => chain,
+        update: () => chain,
+        upsert: () => chain,
+        delete: () => chain,
+        eq: () => chain,
+        neq: () => chain,
+        in: () => chain,
+        is: () => chain,
+        or: () => chain,
+        match: () => chain,
+        order: () => chain,
+        limit: () => chain,
+        range: () => chain,
+        maybeSingle: async () => ({ data: null, error: null }),
+        single: async () => ({ data: null, error: null }),
+        then: (resolve) => resolve({ data: [], error: null, count: 0 }),
+      };
+      return chain;
+    }
+    const empty = async () => ({ data: [], error: null });
+    return {
+      auth: {
+        getSession: async () => ({ data: { session: null }, error: null }),
+        getUser: async () => ({ data: { user: null }, error: null }),
+        signInWithPassword: async () => ({ data: { user: null, session: null }, error: null }),
+        signOut: async () => ({ error: null }),
+        resetPasswordForEmail: async () => ({ data: {}, error: null }),
+        updateUser: async () => ({ data: { user: null }, error: null }),
+        setSession: async () => ({ data: { session: null }, error: null }),
+        exchangeCodeForSession: async () => ({ data: { session: null }, error: null }),
+        onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
+      },
+      from: () => builder(),
+      rpc: empty,
+      storage: {
+        from: () => ({
+          upload: async () => ({ data: null, error: null }),
+          remove: async () => ({ data: [], error: null }),
+          list: async () => ({ data: [], error: null }),
+          getPublicUrl: () => ({ data: { publicUrl: '' } }),
+        }),
+      },
+      functions: {
+        invoke: async () => ({ data: null, error: null }),
+      },
+    };
+  }
+
+  if (demo) {
+    window.DEMO_MODE = true;
+    window.sb = demoClient();
+  } else if (!/^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(cfg.supabaseUrl || '')) {
     document.addEventListener('DOMContentLoaded', () => {
       const app = document.querySelector('#app') || document.body;
       app.insertAdjacentHTML('afterbegin', '<div class="notice">Не настроен адрес Supabase в js/config.js.</div>');
     });
     return;
+  } else {
+    window.sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey, {
+      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
+    });
   }
-  window.sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey, {
-    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
-  });
 
   window.esc = function (value) {
     return String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   };
 
   window.requireAdmin = async function () {
+    if (window.DEMO_MODE) {
+      return { session: null, profile: { role: 'admin', is_blocked: false, full_name: 'Демо-режим' } };
+    }
     const { data: { session } } = await sb.auth.getSession();
     if (!session) { location.replace('../login.html?next=admin/'); return null; }
     // select('*') — чтобы страница не падала, если в базе другая версия схемы профиля.
@@ -37,6 +101,9 @@
   };
 
   window.requireStaff = async function () {
+    if (window.DEMO_MODE) {
+      return { session: null, profile: { role: 'admin', is_blocked: false, full_name: 'Демо-режим' } };
+    }
     const { data: { session } } = await sb.auth.getSession();
     if (!session) { location.replace('../login.html?next=admin/'); return null; }
     const { data: profile, error } = await sb.from('profiles')
@@ -55,6 +122,7 @@
   };
 
   window.callFunction = async function (name, body) {
+    if (window.DEMO_MODE) throw new Error('Демо-режим: серверные функции отключены');
     const { data: { session } } = await sb.auth.getSession();
     if (!session) throw new Error('Сессия истекла, войдите заново');
     const response = await fetch(`${cfg.supabaseUrl}/functions/v1/${name}`, {

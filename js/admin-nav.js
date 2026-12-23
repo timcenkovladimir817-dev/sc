@@ -46,6 +46,7 @@
     if (!mount || mount.dataset.rendered === '1') return;
     mount.dataset.rendered = '1';
 
+    const demo = !!window.DEMO_MODE;
     const file = currentFile();
     const profile = await getProfile();
     const who = profile
@@ -58,13 +59,13 @@
 
     mount.innerHTML = `
       <div class="admin-nav" role="navigation" aria-label="Администрирование обучения">
-        <span class="admin-brand">АРМАТУРА / PRO · ${role === 'teacher' ? 'Наставник' : 'Админка'}</span>
+        <span class="admin-brand">АРМАТУРА / PRO · ${demo ? 'Демо-режим' : role === 'teacher' ? 'Наставник' : 'Админка'}</span>
         ${visible.map(([href, label]) =>
           `<a href="${href}"${href === file ? ' class="active" aria-current="page"' : ''}>${label}</a>`).join('')}
         <span class="admin-spacer"></span>
         ${who ? `<span class="admin-who" title="${escapeText(who)}">${escapeText(who)}</span>` : ''}
         <a href="../index.html">Учебник</a>
-        <button type="button" class="admin-logout">Выйти</button>
+        ${demo ? '' : '<button type="button" class="admin-logout">Выйти</button>'}
       </div>`;
 
     const logout = mount.querySelector('.admin-logout');
